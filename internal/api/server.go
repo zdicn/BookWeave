@@ -143,7 +143,7 @@ func (s *Server) bookView(b model.Book) bookView {
 	counts, _ := s.Store.StatusCounts(b.ID)
 	facts, _ := s.Store.CountFacts(b.ID)
 	var arts []string
-	for _, t := range []string{"digest", "brief", "prompt", "worldbook", "landing", "package"} {
+	for _, t := range []string{"brief", "prompt", "worldbook", "landing"} {
 		if _, err := s.Store.GetArtifact(b.ID, t); err == nil {
 			arts = append(arts, t)
 		}
@@ -167,9 +167,6 @@ func (s *Server) listBooks(w http.ResponseWriter, r *http.Request) {
 type importRequest struct {
 	Paths     []string `json:"paths"`
 	Recursive bool     `json:"recursive"`
-	Tokens    int      `json:"tokens"`
-	Overlap   int      `json:"overlap"`
-	Factor    float64  `json:"factor"`
 }
 
 func (s *Server) importBooks(w http.ResponseWriter, r *http.Request) {
@@ -181,15 +178,6 @@ func (s *Server) importBooks(w http.ResponseWriter, r *http.Request) {
 	if len(req.Paths) == 0 {
 		fail(w, 400, fmt.Errorf("请提供文件路径"))
 		return
-	}
-	if req.Tokens <= 0 {
-		req.Tokens = 6000
-	}
-	if req.Overlap <= 0 {
-		req.Overlap = 300
-	}
-	if req.Factor <= 0 {
-		req.Factor = 1.5
 	}
 	files, err := chunker.DiscoverFiles(req.Paths, req.Recursive, nil)
 	if err != nil {
@@ -215,7 +203,7 @@ func (s *Server) importBooks(w http.ResponseWriter, r *http.Request) {
 			skipped = append(skipped, map[string]string{"path": p, "error": err.Error()})
 			continue
 		}
-		chunks, err := chunker.PlanChunks(book.ID, res.Text, req.Tokens, req.Overlap, req.Factor)
+		chunks, err := chunker.PlanChunks(book.ID, res.Text)
 		if err != nil {
 			skipped = append(skipped, map[string]string{"path": p, "error": err.Error()})
 			continue
@@ -224,6 +212,8 @@ func (s *Server) importBooks(w http.ResponseWriter, r *http.Request) {
 			skipped = append(skipped, map[string]string{"path": p, "error": err.Error()})
 			continue
 		}
+		// Drop stale chunks beyond the new plan (e.g. file shortened).
+		_ = s.Store.TrimChunks(book.ID, len(chunks))
 		_ = s.Store.UpdateBookChunkCount(book.ID, len(chunks))
 		out = append(out, imported{BookID: book.ID, Title: book.Title, Chunks: len(chunks), Chars: res.CharCount})
 	}
@@ -480,7 +470,7 @@ func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	types := []string{"digest", "brief", "prompt", "worldbook", "landing", "package"}
+	types := []string{"brief", "prompt", "worldbook", "landing"}
 	out := map[string]any{}
 	for _, t := range types {
 		if a, err := s.Store.GetArtifact(id, t); err == nil {
@@ -703,7 +693,7 @@ func (s *Server) revealPackage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "dir": dir})
 }
 
-// regenerateProducts rebuilds prompt/worldbook/landing/post_tx/package from the
+// regenerateProducts rebuilds prompt/worldbook/landing/package from the
 // current (possibly edited) brief, without re-analyzing the novel.
 func (s *Server) regenerateProducts(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r, "id")
@@ -723,7 +713,7 @@ func (s *Server) regenerateProducts(w http.ResponseWriter, r *http.Request) {
 	// Regeneration goes through the normal job queue: progress is visible,
 	// failures are recorded, and the same stage logic is used everywhere.
 	settings := map[string]any{
-		"stages": []string{"prompt", "worldbook", "landing", "posttx", "package"},
+		"stages": []string{"prompt", "worldbook", "landing", "package"},
 		"force":  true,
 	}
 	if v, ok := briefArt.Payload["selected_direction"].(string); ok {
@@ -1112,7 +1102,7 @@ func (s *Server) testProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	keys := []string{"chunk_tokens", "chunk_overlap", "token_factor", "out_dir"}
+	keys := []string{"out_dir"}
 	out := map[string]any{}
 	for _, k := range keys {
 		out[k] = s.Store.GetSetting(k, nil)
@@ -1168,7 +1158,6 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	}
 	http.ServeFile(w, r, index)
 }
-
 
 func urlPath(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, " ", "%20"), "#", "%23")

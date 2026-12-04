@@ -7,8 +7,46 @@ import (
 )
 
 // validatePrompt checks the generated core prompt against the generator spec.
+// promptMetaPhrases are implementation notes that must never appear in the
+// shipped prompt. They describe how the prompt was built, not how to run the
+// game, so the generator is told to avoid them and validation enforces it.
+var promptMetaPhrases = []string{
+	"由世界书词条", "世界书词条承载", "不在本节展开", "不在此展开",
+	"本节只列", "只列常驻索引", "只写骨架", "详细设定由世界书",
+	"由程序按开关追加", "本节模板禁止自行生成", "主题校验规则",
+	"本节仅在设定卡", "设定卡未开启时", "不输出本节", "不输出任何百科词条", "不输出任何记忆表",
+	"作为核心提示词的附加模块", "作为核心提示词的最后一个模块",
+}
+
 func validatePrompt(text string, brief map[string]any) []string {
 	problems := []string{}
+	// 运行时提示词不得包含实现层面的元说明；交给生成器在重试中修正。
+	for _, line := range strings.Split(text, "\n") {
+		for _, phrase := range promptMetaPhrases {
+			if strings.Contains(line, phrase) {
+				problems = append(problems, "提示词含实现说明，应删除该行："+strings.TrimSpace(line))
+				break
+			}
+		}
+	}
+	// 玩家扮演角色必须由开场输入在运行时决定，提示词不得写死为某个具体人名。
+	fixedNames := []string{}
+	if v, ok := brief["selected_role"].(string); ok && strings.TrimSpace(v) != "" && v != "玩家自定义" {
+		fixedNames = append(fixedNames, strings.TrimSpace(v))
+	}
+	if p, ok := brief["protagonist"].(map[string]any); ok {
+		if n, ok := p["name"].(string); ok && strings.TrimSpace(n) != "" && n != "玩家自定义" {
+			fixedNames = append(fixedNames, strings.TrimSpace(n))
+		}
+	}
+	for _, name := range fixedNames {
+		if strings.Contains(text, "玩家扮演"+name) || strings.Contains(text, "扮演"+name+"视角") {
+			problems = append(problems, "提示词写死了玩家扮演角色："+name+"（应由开场输入决定）")
+		}
+	}
+	if !strings.Contains(text, "开场") {
+		problems = append(problems, "缺少按玩家开场输入决定扮演角色的规则")
+	}
 	for i := 1; i <= 10; i++ {
 		heading := fmt.Sprintf("##### %d.", i)
 		if !strings.Contains(text, heading) {
@@ -212,8 +250,31 @@ func validateWorldBook(entries []WorldBookEntry, brief map[string]any) []string 
 		allContent.WriteString(e.Name)
 		allContent.WriteString(e.Content)
 	}
-	problems = append(problems, validateGenreConsistency(allContent.String(), brief)...)
-	problems = append(problems, validateNoCommentary(allContent.String(), "世界书")...)
+	// 逐条校验类型一致性：把全部词条拼成一行会让任意一条里的"禁止"二字
+	// 把整本书的特征词都当成否定，类型检查形同虚设。
+	for _, e := range entries {
+		problems = append(problems, validateGenreConsistency(e.Content, brief)...)
+		problems = append(problems, validateNoCommentary(e.Content, "世界书")...)
+	}
+	// 世界书是中立事实库，不得绑定运行时由开场输入决定的扮演角色。
+	corpus := allContent.String()
+	fixedNames := []string{}
+	if v, ok := brief["selected_role"].(string); ok && strings.TrimSpace(v) != "" && v != "玩家自定义" {
+		fixedNames = append(fixedNames, strings.TrimSpace(v))
+	}
+	if p, ok := brief["protagonist"].(map[string]any); ok {
+		if n, ok := p["name"].(string); ok && strings.TrimSpace(n) != "" && n != "玩家自定义" {
+			fixedNames = append(fixedNames, strings.TrimSpace(n))
+		}
+	}
+	for _, name := range fixedNames {
+		for _, bad := range []string{"玩家扮演" + name, "叙事中心" + name, "以" + name + "视角"} {
+			if strings.Contains(corpus, bad) {
+				problems = append(problems, "世界书写死了玩家扮演角色："+name+"（应为中立事实，适用于所有可扮演角色）")
+				break
+			}
+		}
+	}
 	return problems
 }
 

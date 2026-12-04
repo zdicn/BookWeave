@@ -223,7 +223,9 @@ func (c *Client) Chat(ctx context.Context, messages []Message, opts map[string]a
 			if err != nil {
 				lastErr = err
 				c.log(fmt.Sprintf("[llm] %s attempt %d network error: %v", p.Name, attempt+1, err))
-				time.Sleep(backoff(attempt))
+				if c.sleep(ctx, backoff(attempt)) != nil {
+					return nil, ctx.Err()
+				}
 				continue
 			}
 			raw, readErr := io.ReadAll(resp.Body)
@@ -238,7 +240,9 @@ func (c *Client) Chat(ctx context.Context, messages []Message, opts map[string]a
 				if resp.StatusCode == 401 || resp.StatusCode == 403 {
 					break // key invalid, no point retrying this profile
 				}
-				time.Sleep(backoff(attempt))
+				if c.sleep(ctx, backoff(attempt)) != nil {
+					return nil, ctx.Err()
+				}
 				continue
 			}
 			var r response
@@ -248,7 +252,9 @@ func (c *Client) Chat(ctx context.Context, messages []Message, opts map[string]a
 			}
 			if r.Error != nil {
 				lastErr = fmt.Errorf("api error: %s", r.Error.Message)
-				time.Sleep(backoff(attempt))
+				if c.sleep(ctx, backoff(attempt)) != nil {
+					return nil, ctx.Err()
+				}
 				continue
 			}
 			if len(r.Choices) == 0 {
@@ -360,7 +366,20 @@ func isChatModel(id string) bool {
 	return true
 }
 
+// sleep waits for d but aborts promptly when the job is canceled/paused.
+func (c *Client) sleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func backoff(attempt int) time.Duration {
+	if attempt > 5 {
+		attempt = 5 // cap at 16s; avoid 1<<attempt overflow on long retries
+	}
 	return time.Duration(500*(1<<attempt)) * time.Millisecond
 }
 

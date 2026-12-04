@@ -24,7 +24,6 @@ const retryStages = [
   { key: 'prompt', label: '从核心提示词开始' },
   { key: 'worldbook', label: '从世界书开始' },
   { key: 'landing', label: '从引导页开始' },
-  { key: 'posttx', label: '从文风铁律开始' },
   { key: 'package', label: '从 JSON 打包开始' },
 ]
 let poll = null
@@ -47,7 +46,6 @@ const productStages = [
   { key: 'prompt', label: '提示词' },
   { key: 'worldbook', label: '世界书' },
   { key: 'landing', label: '引导页' },
-  { key: 'posttx', label: '文风' },
   { key: 'package', label: 'JSON' },
 ]
 

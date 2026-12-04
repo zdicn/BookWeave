@@ -76,15 +76,6 @@ func AssemblePackage(st *store.Store, book *model.Book, outdir string) (string, 
 	// Build labels from world tone + gameplay.
 	labels := buildLabels(brief)
 
-	// post_tx: from artifact if stored, else derived from brief.
-	postTx := ""
-	if pt, err := st.GetArtifact(book.ID, "posttx"); err == nil {
-		postTx = pt.PayloadText
-	}
-	if postTx == "" {
-		postTx = derivePostTx(brief)
-	}
-
 	// Assemble 40-field package (matching sample structure).
 	pkg := map[string]any{
 		"bgimg":                   "",
@@ -111,7 +102,6 @@ func AssemblePackage(st *store.Store, book *model.Book, outdir string) (string, 
 		"world_book":              wbEntries,
 		"ai_summary_config":       map[string]any{},
 		"bg_mobile":               "",
-		"post_tx":                 postTx,
 		"cover_img":               "",
 		"bg_music":                map[string]any{},
 		"shortcut_commands":       []any{},
@@ -242,19 +232,9 @@ func newUUID() string {
 	return fmt.Sprintf("%s-%s-%s-%s-%s", h[0:8], h[8:12], h[12:16], h[16:20], h[20:32])
 }
 
-func derivePostTx(brief map[string]any) string {
-	wt := nestedMap(brief, "world_tone")
-	style := strOf(wt["style"])
-	if style == "" {
-		style = "沉浸式叙事"
-	}
-	return fmt.Sprintf("%s · 文风铁律\n\n- 叙事节奏贴合题材，保持氛围统一。\n- 每回合描述聚焦场景感官与人物反应。\n- 严格响应玩家输入，不替玩家行动或决策。\n- 视角统一，人称稳定。\n- 面板数据按表情+字段格式更新。", style)
-}
-
 func regexpMustCompile(expr string) *regexp.Regexp {
 	return regexp.MustCompile(expr)
 }
-
 
 // sanitizeHTML removes only external/dangerous script loads, keeping inline
 // clipboard logic required by the landing page copy button.

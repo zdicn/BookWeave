@@ -39,7 +39,6 @@ const allStages = [
   { key: 'prompt', label: '核心提示词' },
   { key: 'worldbook', label: '世界书' },
   { key: 'landing', label: '引导页' },
-  { key: 'posttx', label: '文风铁律' },
   { key: 'package', label: '风月 JSON 打包' },
 ]
 
@@ -153,8 +152,8 @@ onMounted(load)
         <div v-if="mode === 'auto'" class="card">
           <h3 class="card-title">3. 任务类型</h3>
           <label class="check"><input type="radio" name="tt" value="run" v-model="taskType" /><span><b>全流程</b> — 逐块提取 + 全部产物 + 风月 JSON</span></label>
-          <label class="check"><input type="radio" name="tt" value="analyze" v-model="taskType" /><span><b>仅分析</b> — 只做逐块提取与摘要（断点续跑）</span></label>
-          <label class="check"><input type="radio" name="tt" value="products" v-model="taskType" /><span><b>仅生成产物</b> — 从已有摘要生成提示词/世界书/引导页/JSON</span></label>
+          <label class="check"><input type="radio" name="tt" value="analyze" v-model="taskType" /><span><b>仅分析</b> — 只做逐块事实提取（断点续跑）</span></label>
+          <label class="check"><input type="radio" name="tt" value="products" v-model="taskType" /><span><b>仅生成产物</b> — 从已有事实生成设定卡/提示词/世界书/引导页/JSON</span></label>
           <div class="hint" style="margin-top:10px">可选阶段（不勾＝全部）：</div>
           <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:6px">
             <label v-for="s in allStages" :key="s.key" class="check"><input type="checkbox" :checked="stages.includes(s.key)" @change="toggleStage(s.key)" /> {{ s.label }}</label>

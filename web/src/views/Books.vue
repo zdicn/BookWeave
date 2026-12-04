@@ -11,8 +11,6 @@ const err = ref('')
 const importing = ref(false)
 const paths = ref('')
 const recursive = ref(false)
-const tokens = ref(6000)
-const overlap = ref(300)
 const showImport = ref(false)
 const notice = ref('')
 const preview = ref(null)
@@ -116,7 +114,7 @@ async function doImport() {
   err.value = ''
   notice.value = ''
   try {
-    const res = await api.importBooks({ paths: list, recursive: recursive.value, tokens: tokens.value, overlap: overlap.value })
+    const res = await api.importBooks({ paths: list, recursive: recursive.value })
     if (res.skipped?.length) {
       err.value = `跳过 ${res.skipped.length} 个文件：` + res.skipped.map((s) => s.path.split(/[\\/]/).pop() + '(' + s.error + ')').join('；')
     } else {
@@ -197,10 +195,9 @@ onMounted(load)
         </div>
         <div v-else>未找到 txt/md 文件，请检查路径或切换扫描方式。</div>
       </div>
-      <div class="grid cols-3">
-        <label class="field"><span>目标 tokens / 块</span><input type="number" v-model.number="tokens" /></label>
-        <label class="field"><span>重叠 tokens</span><input type="number" v-model.number="overlap" /></label>
+      <div class="grid cols-2">
         <label class="field"><span>扫描方式</span><select v-model="recursive" @change="preview = null"><option :value="false">仅目录顶层</option><option :value="true">递归子目录</option></select></label>
+        <div class="field"><span>分块方式</span><div class="hint" style="padding-top:8px">按章节切分，一章一块；无章节标题则整本一块。</div></div>
       </div>
       <div style="display:flex; gap:8px; justify-content:flex-end">
         <button class="btn" @click="showImport = false">取消</button>

@@ -22,7 +22,7 @@ import (
 // SubmitRequest describes a new job.
 // Mode is "auto" (unattended batch) or "guided" (human-in-the-loop steps).
 // Settings.stages optionally limits product stages: render, brief, prompt,
-// worldbook, landing, posttx, package.
+// worldbook, landing, package.
 type SubmitRequest struct {
 	Type       string         `json:"type"` // run | analyze | products
 	Mode       string         `json:"mode"`
@@ -137,7 +137,7 @@ func (s *Scheduler) Retry(id int64, req RetryRequest) (*model.Job, error) {
 		settings["force"] = true
 	}
 	if req.FromStage != "" {
-		order := []string{"render", "brief", "prompt", "worldbook", "landing", "posttx", "package"}
+		order := []string{"render", "brief", "prompt", "worldbook", "landing", "package"}
 		idx := -1
 		for i, name := range order {
 			if name == req.FromStage {
@@ -171,7 +171,7 @@ func (s *Scheduler) BookProgresses(jobID int64) ([]model.BookProgress, error) {
 	if err != nil {
 		return nil, err
 	}
-	productTypes := []string{"brief", "prompt", "worldbook", "landing", "posttx", "package"}
+	productTypes := []string{"brief", "prompt", "worldbook", "landing", "package"}
 	out := []model.BookProgress{}
 	for _, bookID := range job.BookIDs {
 		b, err := s.Store.GetBook(bookID)
@@ -366,7 +366,10 @@ func (s *Scheduler) Pause(id int64) error {
 	lj.mu.Lock()
 	lj.paused = true
 	lj.mu.Unlock()
-	_ = s.Store.UpdateJob(id, "paused", 0, 0, 0, 0)
+	// Preserve progress on pause/resume/cancel; only the status changes.
+	if j, err := s.Store.GetJob(id); err == nil {
+		_ = s.Store.UpdateJob(id, "paused", j.CurrentBookID, j.CurrentChunkSeq, j.ProcessedChunks, j.TotalChunks)
+	}
 	s.emit(id, "warn", "control", "job paused", nil)
 	return nil
 }
@@ -384,7 +387,9 @@ func (s *Scheduler) Resume(id int64) error {
 	close(lj.wake)
 	lj.wake = make(chan struct{})
 	lj.mu.Unlock()
-	_ = s.Store.UpdateJob(id, "running", 0, 0, 0, 0)
+	if j, err := s.Store.GetJob(id); err == nil {
+		_ = s.Store.UpdateJob(id, "running", j.CurrentBookID, j.CurrentChunkSeq, j.ProcessedChunks, j.TotalChunks)
+	}
 	s.emit(id, "info", "control", "job resumed", nil)
 	return nil
 }
@@ -408,7 +413,9 @@ func (s *Scheduler) Cancel(id int64) error {
 	if lj == nil && !inQueue {
 		return fmt.Errorf("任务 #%d 未处于活动状态", id)
 	}
-	_ = s.Store.UpdateJob(id, "canceled", 0, 0, 0, 0)
+	if j, err := s.Store.GetJob(id); err == nil {
+		_ = s.Store.UpdateJob(id, "canceled", j.CurrentBookID, j.CurrentChunkSeq, j.ProcessedChunks, j.TotalChunks)
+	}
 	s.emit(id, "warn", "control", "job canceled", nil)
 	return nil
 }
@@ -586,7 +593,7 @@ func (s *Scheduler) generateProducts(ctx context.Context, lj *liveJob, jobID int
 	outdir := filepath.Join(s.OutDir, naming.SafeDir(book.Title))
 	_ = os.MkdirAll(outdir, 0o755)
 
-	allStages := []string{"render", "brief", "prompt", "worldbook", "landing", "posttx", "package"}
+	allStages := []string{"render", "brief", "prompt", "worldbook", "landing", "package"}
 	allowed := map[string]bool{}
 	if raw, ok := settings["stages"]; ok {
 		switch v := raw.(type) {
@@ -655,7 +662,7 @@ func (s *Scheduler) generateProducts(ctx context.Context, lj *liveJob, jobID int
 			}
 			return nil
 		}
-		v, err := a.GenerateBrief(ctx, book)
+		v, err := a.GenerateBrief(ctx, book, settings)
 		brief = v
 		return err
 	})
@@ -668,101 +675,30 @@ func (s *Scheduler) generateProducts(ctx context.Context, lj *liveJob, jobID int
 		return "", 0
 	}
 
-	// Settings win; otherwise a user-written direction is kept as-is. When the
-	// user leaves it blank (custom idea not filled), fall back to the recommended
-	// first direction so generation never runs on an empty branch.
-	selectionChanged := false
-	configChanged := false
-	autoPicked := []string{}
-	moduleNote := ""
-	for _, key := range []string{"memory_module", "encyclopedia_module"} {
-		if _, ok := settings[key]; !ok {
-			continue
-		}
-		enabled := settingBool(settings, key)
-		if brief[key] != enabled {
-			brief[key] = enabled
-			configChanged = true
-			label := "记忆模块"
-			if key == "encyclopedia_module" {
-				label = "小百科"
-			}
-			if enabled {
-				moduleNote += "；" + label + "已开启"
-			} else {
-				moduleNote += "；" + label + "已关闭"
-			}
-		}
-	}
-	if chosen := settingString(settings, "selected_direction"); chosen != "" {
-		if settingString(brief, "selected_direction") != chosen {
-			brief["selected_direction"] = chosen
-			selectionChanged = true
-		}
-	} else if settingString(brief, "selected_direction") == "" {
-		if dirs, ok := brief["directions"].([]any); ok && len(dirs) > 0 {
-			if first, ok := dirs[0].(map[string]any); ok {
-				if name := settingString(first, "name"); name != "" {
-					brief["selected_direction"] = name
-					selectionChanged = true
-					autoPicked = append(autoPicked, "推荐方向")
-				}
-			}
-		}
-	}
-	// Unattended runs play the main viewpoint role. "玩家自定义" is left empty
-	// on purpose so the landing page can ask the player to fill it in.
-	if chosen := settingString(settings, "selected_role"); chosen != "" {
-		if settingString(brief, "selected_role") != chosen {
-			brief["selected_role"] = chosen
-			selectionChanged = true
-		}
-	} else if settingString(brief, "selected_role") == "" {
-		if idea := settingString(brief, "custom_role_idea"); idea != "" {
-			brief["selected_role"] = "玩家自定义"
-			selectionChanged = true
-			autoPicked = append(autoPicked, "自定义角色")
-		} else {
-			mainRole := nestedString(brief, "protagonist", "name")
-			if roles, ok := brief["playable_roles"].([]any); ok && len(roles) > 0 {
-				inRoles := false
-				for _, raw := range roles {
-					if m, ok := raw.(map[string]any); ok && mainRole != "" && settingString(m, "name") == mainRole {
-						inRoles = true
-						break
-					}
-				}
-				if !inRoles || mainRole == "玩家自定义" {
-					if first, ok := roles[0].(map[string]any); ok {
-						if name := settingString(first, "name"); name != "" && name != "玩家自定义" {
-							mainRole = name
-						}
-					}
-				}
-			}
-			if mainRole != "" && mainRole != "玩家自定义" {
-				brief["selected_role"] = mainRole
-				selectionChanged = true
-				autoPicked = append(autoPicked, "主角扮演")
-			}
-		}
-	}
-	if selectionChanged || configChanged {
+	// One authoritative place resolves user choices. Base = persisted selection,
+	// overridden by this run's settings, then blank fields filled from the
+	// generated design. GenerateBrief already injected the selection into the
+	// brief when it ran, so for a reused brief we apply it here.
+	before := analyzer.ReadSelection(brief)
+	sel := before.Merge(settings)
+	autoPicked := sel.FillDefaults(brief)
+	sel.Apply(brief)
+	if sel != before {
 		if _, err := s.Store.UpsertArtifact(model.Artifact{
 			BookID: book.ID, Type: "brief", Title: "故事设定卡", Payload: brief, Status: model.StatusDone,
 		}); err != nil {
 			s.emit(jobID, "warn", "brief", "方向/角色/模块设置已更新但保存失败: "+err.Error(), nil)
 		} else {
-			note := moduleNote
-			if len(autoPicked) > 0 {
-				note = "；用户未填写，自动采用" + strings.Join(autoPicked, "、") + note
+			note := ""
+			if autoPicked {
+				note = "；用户未填写，自动采用推荐项"
 			}
 			s.emit(jobID, "info", "brief", fmt.Sprintf("已选定：方向「%s」· 玩家扮演「%s」%s",
-				settingString(brief, "selected_direction"), roleLabel(brief), note),
+				sel.SelectedDirection, sel.SelectedRole, note),
 				map[string]any{
-					"book_id": book.ID, "direction": settingString(brief, "selected_direction"),
-					"role": settingString(brief, "selected_role"), "memory_module": settingBool(brief, "memory_module"),
-					"encyclopedia_module": settingBool(brief, "encyclopedia_module"),
+					"book_id": book.ID, "direction": sel.SelectedDirection,
+					"role": sel.SelectedRole, "memory_module": sel.MemoryModule,
+					"encyclopedia_module": sel.EncyclopediaModule,
 				})
 		}
 	}
@@ -803,26 +739,6 @@ func (s *Scheduler) generateProducts(ctx context.Context, lj *liveJob, jobID int
 		}
 		return os.WriteFile(filepath.Join(outdir, "landing.html"), []byte(html), 0o644)
 	})
-	stage("posttx", func() error {
-		if !force && hasArtifact("posttx") {
-			return nil
-		}
-		text, err := a.GeneratePostTx(ctx, book, brief)
-		if err != nil {
-			return err
-		}
-		if strings.TrimSpace(text) == "" {
-			return nil
-		}
-		_, err = s.Store.UpsertArtifact(model.Artifact{
-			BookID: book.ID, Type: "posttx", Title: "文风铁律", PayloadText: text, Status: model.StatusDone,
-		})
-		if err == nil {
-			err = os.WriteFile(filepath.Join(outdir, "post_tx.md"), []byte(text), 0o644)
-		}
-		return err
-	})
-
 	pkgPath := ""
 	stage("package", func() error {
 		path, err := pipeline.AssemblePackage(s.Store, book, filepath.Join(outdir, "package"))
@@ -889,4 +805,3 @@ func roleLabel(brief map[string]any) string {
 	}
 	return "玩家自定义"
 }
-

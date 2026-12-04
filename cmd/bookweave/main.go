@@ -164,7 +164,7 @@ func usage() {
 
 用法:
   bookweave import <文件或目录...> [--recursive]     导入书籍并规划分块
-  bookweave plan <书ID或书名> [--tokens N] [--overlap N]  重新规划分块
+  bookweave plan <书ID或书名>                       按章节重新规划分块
   bookweave analyze <书ID或书名> [--limit N] [--reanalyze]  逐块提取事实（断点续跑，增量更新摘要）
   bookweave digest <书ID或书名> [--rebuild]           查看/重建滚动剧情摘要
   bookweave brief <书ID或书名>                       从增量摘要生成故事设定卡
@@ -188,7 +188,7 @@ func usage() {
 
 // splitArgs separates -flags from positional args, allowing flags in any position.
 func splitArgs(args []string) (flags, positional []string) {
-	valueFlags := map[string]bool{"--tokens": true, "--overlap": true, "--factor": true, "--limit": true, "--out": true}
+	valueFlags := map[string]bool{"--limit": true, "--out": true}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if strings.HasPrefix(a, "-") {
@@ -208,9 +208,6 @@ func cmdImport(args []string) {
 	flags, paths := splitArgs(args)
 	fs := flag.NewFlagSet("import", flag.ExitOnError)
 	recursive := fs.Bool("recursive", false, "递归扫描目录")
-	tokens := fs.Int("tokens", 6000, "目标 token/块")
-	overlap := fs.Int("overlap", 300, "重叠 token")
-	factor := fs.Float64("factor", 1.5, "中文 token 系数")
 	_ = fs.Parse(flags)
 	if len(paths) == 0 {
 		fmt.Fprintln(os.Stderr, "import: need at least one file or directory")
@@ -234,7 +231,7 @@ func cmdImport(args []string) {
 			logf("SKIP db %s: %v", p, err)
 			continue
 		}
-		chunks, err := chunker.PlanChunks(book.ID, res.Text, *tokens, *overlap, *factor)
+		chunks, err := chunker.PlanChunks(book.ID, res.Text)
 		if err != nil {
 			logf("SKIP chunk %s: %v", p, err)
 			continue
@@ -252,9 +249,6 @@ func cmdImport(args []string) {
 
 func cmdPlan(args []string) {
 	fs := flag.NewFlagSet("plan", flag.ExitOnError)
-	tokens := fs.Int("tokens", 6000, "目标 token/块")
-	overlap := fs.Int("overlap", 300, "重叠 token")
-	factor := fs.Float64("factor", 1.5, "中文 token 系数")
 	flags, positional := splitArgs(args)
 	_ = fs.Parse(flags)
 	query := strings.Join(positional, " ")
@@ -266,7 +260,7 @@ func cmdPlan(args []string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	chunks, err := chunker.PlanChunks(book.ID, res.Text, *tokens, *overlap, *factor)
+	chunks, err := chunker.PlanChunks(book.ID, res.Text)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -392,7 +386,7 @@ func cmdBrief(args []string) {
 			os.Exit(1)
 		}
 	}
-	brief, err := a.GenerateBrief(context.Background(), book)
+	brief, err := a.GenerateBrief(context.Background(), book, nil)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "brief:", err)
 		os.Exit(1)
@@ -585,7 +579,7 @@ func cmdRun(args []string) {
 		brief = briefArt.Payload
 		logf("BRIEF reuse existing")
 	} else {
-		brief, err = a.GenerateBrief(ctx, book)
+		brief, err = a.GenerateBrief(ctx, book, nil)
 		if err != nil {
 			logf("BRIEF FAILED: %v", err)
 			return
@@ -712,7 +706,6 @@ func cmdTestLLM(args []string) {
 	}
 	fmt.Printf("OK profile=%s model=%s content=%q tokens=%d\n", r.ProfileName, r.Model, r.Content, r.Usage.TotalTokens)
 }
-
 
 // ---------- serve ----------
 

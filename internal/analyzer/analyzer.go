@@ -336,10 +336,14 @@ func (a *Analyzer) recentFactsSummary(bookID int64) string {
 	return b.String()
 }
 
-// GenerateBrief builds the story brief from the rolling digest.
-// The digest is an incrementally maintained, bounded summary of all analyzed
-// chunks — this avoids feeding a whole novel to the model at once.
-func (a *Analyzer) GenerateBrief(ctx context.Context, book *model.Book) (map[string]any, error) {
+// GenerateBrief builds the story brief directly from the structured facts
+// extracted per chunk. No rolling digest is generated or consumed.
+//
+// settings carries the user's explicit choices. They are program state, not
+// LLM output: the model generates the story design only, and the selection is
+// injected here in one place. Callers that regenerate a brief must pass the
+// current selection in settings so it survives regeneration.
+func (a *Analyzer) GenerateBrief(ctx context.Context, book *model.Book, settings map[string]any) (map[string]any, error) {
 	facts, err := a.Store.ListFacts(book.ID, "")
 	if err != nil || len(facts) == 0 {
 		return nil, fmt.Errorf("尚无事实档案，请先分析")
@@ -369,12 +373,15 @@ func (a *Analyzer) GenerateBrief(ctx context.Context, book *model.Book) (map[str
 		}
 		clean := stripFences(resp.Content)
 		if e := json.Unmarshal([]byte(clean), &brief); e == nil {
-			// Optional module switches must always exist; the LLM may omit them.
-			for _, key := range []string{"memory_module", "encyclopedia_module"} {
-				if _, ok := brief[key]; !ok {
-					brief[key] = false
-				}
+			// The LLM is forbidden from emitting these fields. Inject the
+			// authoritative selection instead of backfilling a reset value.
+			// Base = persisted choice, overridden by this run's settings.
+			sel := ReadSelection(nil)
+			if old, oerr := a.Store.GetArtifact(book.ID, "brief"); oerr == nil && old.Payload != nil {
+				sel = ReadSelection(old.Payload)
 			}
+			sel = sel.Merge(settings)
+			sel.Apply(brief)
 			if _, err := a.Store.UpsertArtifact(model.Artifact{
 				BookID: book.ID, Type: "brief", Title: "故事设定卡", Payload: brief, Status: model.StatusDone,
 			}); err != nil {
@@ -393,9 +400,23 @@ func (a *Analyzer) GenerateBrief(ctx context.Context, book *model.Book) (map[str
 // GeneratePrompt builds the core prompt (ppt) from the brief.
 func (a *Analyzer) GeneratePrompt(ctx context.Context, book *model.Book, brief map[string]any) (string, error) {
 	b, _ := json.Marshal(brief)
+	user := "故事设定卡：\n" + string(b)
+	// The description-rules section (§6) is the single source of style. Feed it
+	// real narration/dialogue samples from the source novel so style is induced
+	// from the original text rather than guessed from category metadata.
+	narration, dialogue := a.styleSample(book)
+	if narration != "" || dialogue != "" {
+		user += "\n\n【原文样本（供第 6 节归纳文风；行文与台词两类须分别归纳）】"
+		if narration != "" {
+			user += "\n\n[A. 行文样本]\n" + narration
+		}
+		if dialogue != "" {
+			user += "\n\n[B. 台词样本]\n" + dialogue
+		}
+	}
 	msgs := []llm.Message{
 		{Role: "system", Content: promptGenerationSystem},
-		{Role: "user", Content: "故事设定卡：\n" + string(b)},
+		{Role: "user", Content: user},
 	}
 	var text string
 	var problems []string
@@ -422,7 +443,6 @@ func (a *Analyzer) GeneratePrompt(ctx context.Context, book *model.Book, brief m
 	if len(problems) > 0 {
 		return "", fmt.Errorf("提示词校验未通过：%s", formatProblems(problems))
 	}
-	text = stripPromptMeta(text)
 	optionalNo := 11
 	if encyclopediaModuleEnabled(brief) {
 		text = strings.TrimRight(text, "\n") + "\n" +
@@ -535,72 +555,6 @@ func (a *Analyzer) GenerateLandingPage(ctx context.Context, book *model.Book, br
 	}
 	a.log(fmt.Sprintf("[引导页] 已生成，长度 %d", len(html)))
 	return html, nil
-}
-
-// GeneratePostTx builds the style rule text.
-func (a *Analyzer) GeneratePostTx(ctx context.Context, book *model.Book, brief map[string]any) (string, error) {
-	b, _ := json.Marshal(brief)
-	user := "故事设定卡：\n" + string(b)
-	narration, dialogue := a.styleSample(book)
-	if narration != "" || dialogue != "" {
-		user += "\n\n【原文样本（从《" + book.Title + "》抽取，两类样本必须分别归纳）】"
-		user += "\n\n【A. 行文样本（引号外的叙述文字）】\n" + narration
-		user += "\n\n【B. 人物台词样本（引号内对白，前面是说话人线索）】\n" + dialogue
-	}
-	msgs := []llm.Message{
-		{Role: "system", Content: postTxSystem},
-		{Role: "user", Content: user},
-	}
-	resp, err := a.LLM.Chat(ctx, msgs, map[string]any{})
-	if err != nil {
-		return "", err
-	}
-	return truncatePostTx(strings.TrimSpace(stripFences(resp.Content))), nil
-}
-
-// stripPromptMeta removes explanatory lines that describe how the prompt was
-// built or where details live. The shipped prompt is runtime rules only;
-// such meta text is useful in the generator instruction but useless to the AI
-// that actually runs the game.
-func stripPromptMeta(text string) string {
-	metaPhrases := []string{
-		"由世界书词条", "世界书词条承载", "不在本节展开", "不在此展开",
-		"本节只列", "只列常驻索引", "只写骨架", "详细设定由世界书",
-		"由程序按开关追加", "本节模板禁止自行生成", "主题校验规则",
-	}
-	lines := strings.Split(text, "\n")
-	kept := make([]string, 0, len(lines))
-	for _, line := range lines {
-		skip := false
-		for _, p := range metaPhrases {
-			if strings.Contains(line, p) {
-				skip = true
-				break
-			}
-		}
-		if !skip {
-			kept = append(kept, line)
-		}
-	}
-	return strings.Join(kept, "\n")
-}
-
-// truncatePostTx caps the style card at 800 runes on paragraph boundaries so
-// a verbose model cannot bloat the final game package.
-func truncatePostTx(text string) string {
-	r := []rune(text)
-	if len(r) <= 800 {
-		return text
-	}
-	cut := 800
-	// Prefer the last paragraph/sentence boundary within the limit.
-	for i := cut - 1; i > cut/2; i-- {
-		if r[i] == '\n' && i+1 < len(r) && r[i+1] == '\n' {
-			cut = i
-			break
-		}
-	}
-	return strings.TrimSpace(string(r[:cut]))
 }
 
 // styleSample pulls narration and dialogue samples separately from the source

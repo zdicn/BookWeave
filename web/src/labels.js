@@ -36,7 +36,6 @@ const MAPS = {
     prompt: '核心提示词',
     worldbook: '世界书',
     landing: '引导页',
-    posttx: '文风铁律',
     package: 'JSON 打包',
   },
   kind: {

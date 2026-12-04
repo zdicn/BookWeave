@@ -89,8 +89,10 @@ async function loadPackages() {
     const res = await api.packages(bookID.value)
     pkgDir.value = res.dir || ''
     pkgs.value = res.packages || []
-    if (!selectedPkg.value && pkgs.value.length) {
-      selectedPkg.value = (pkgs.value.find(p => p.is_latest) || pkgs.value[0]).name
+    // 切换书籍后，旧的选中文件名不属于当前书，会请求到不存在的文件。
+    const stillThere = pkgs.value.some(p => p.name === selectedPkg.value)
+    if (!stillThere) {
+      selectedPkg.value = pkgs.value.length ? (pkgs.value.find(p => p.is_latest) || pkgs.value[0]).name : ''
     }
   } catch (e) {
     pkgDir.value = ''

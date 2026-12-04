@@ -26,7 +26,7 @@ const editing = ref(false)
 const briefEdit = ref(false)
 const err = ref('')
 const msg = ref('')
-const stageChoice = ref(['prompt', 'worldbook', 'landing', 'posttx', 'package'])
+const stageChoice = ref(['prompt', 'worldbook', 'landing', 'package'])
 let pollTimer = null
 
 const allStages = [
@@ -35,7 +35,6 @@ const allStages = [
   { key: 'prompt', label: '核心提示词' },
   { key: 'worldbook', label: '世界书' },
   { key: 'landing', label: '引导页' },
-  { key: 'posttx', label: '文风铁律' },
   { key: 'package', label: '风月 JSON 打包' },
 ]
 
@@ -260,7 +259,7 @@ onUnmounted(stopPoll)
           步骤 3 · 生成设定卡
           <span class="tag" :class="briefDone ? 'done' : ''">{{ briefDone ? '✓ 完成' : '待生成' }}</span>
         </h3>
-        <div class="hint">基于全书摘要判定主题分类，再生成主角、可扮演角色、冲突、世界观与玩法设定。分类决定行文与台词风格，生成后可在下一步直接编辑。</div>
+        <div class="hint">基于全书逐块提取的结构化事实判定主题分类，再生成主角、可扮演角色、冲突、世界观与玩法设定。分类决定行文与台词风格，生成后可在下一步直接编辑。</div>
         <div v-if="brief && brief.category && brief.category.genre" class="hint" style="margin-top:8px; padding:8px 10px; background:var(--panel-2); border:1px solid var(--border); border-radius:8px">
           <b>主题分类：</b>{{ brief.category.genre }}
           <span v-if="brief.category.subgenres && brief.category.subgenres.length"> · {{ brief.category.subgenres.join('、') }}</span>
@@ -270,7 +269,7 @@ onUnmounted(stopPoll)
           <div v-if="brief.category.style_implication" style="margin-top:4px">风格坐标：{{ brief.category.style_implication }}</div>
         </div>
         <div style="margin-top:10px; display:flex; gap:8px">
-          <button class="btn primary" :disabled="running || !analyzeDone" @click="runStep('products', { stages: ['render', 'brief'] })">
+          <button class="btn primary" :disabled="running || !analyzeDone" @click="runStep('products', { stages: ['render', 'brief'], force: briefDone })">
             {{ briefDone ? '重新生成设定卡' : '生成设定卡' }}
           </button>
           <button v-if="briefDone" class="btn" @click="router.push('/products/' + bookId + '?tab=brief')">在产物中心编辑</button>
@@ -311,8 +310,8 @@ onUnmounted(stopPoll)
           </label>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap">
-          <button class="btn primary" :disabled="running || !briefDone || !stageChoice.length" @click="runStep('products', { stages: stageChoice })">
-            生成选中产物
+          <button class="btn primary" :disabled="running || !briefDone || !stageChoice.length" @click="runStep('products', { stages: stageChoice, force: true })">
+            生成选中产物（按当前设定覆盖）
           </button>
           <button class="btn" :disabled="running || !briefDone" @click="runStep('products', { stages: ['package'], force: true })">仅重新打包 JSON</button>
         </div>

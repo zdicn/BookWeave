@@ -82,10 +82,6 @@ const briefSystemPrompt = `你是一名游戏企划。基于提供的小说事�
   "category": {"genre":"","subgenres":[],"era":"","channel":"","narrative_mode":"","tropes":[],"classification_basis":"","style_implication":""},
   "protagonist": {"name":"","aliases":[],"age":"","gender":"","identity":"","background":"","appearance":"","body":{"height":"","build":"","complexion":"","health":"","scars":"","bearing":"","other":""},"personality":"","initial_state":"","goal":"","faction":""},
   "playable_roles": [{"name":"","aliases":[],"age":"","gender":"","identity":"","background":"","appearance":"","body":{"height":"","build":"","complexion":"","health":"","scars":"","bearing":"","other":""},"personality":"","initial_state":"","goal":"","faction":"","why_playable":""}],
-  "selected_role": "",
-  "custom_role_idea": "",
-  "memory_module": false,
-  "encyclopedia_module": false,
   "core_conflict": {"type":"","trigger":"","target":"","description":""},
   "key_npcs": [{"name":"","aliases":[],"age":"","gender":"","identity":"","background":"","appearance":"","body":{"height":"","build":"","complexion":"","health":"","scars":"","bearing":"","other":""},"personality":"","relation_to_protagonist":"","goal":"","faction":""}],
   "world_tone": {"era":"","scenes":"","rules":"","style":"","social_structure":"","power_structure":"","beliefs_values":"","customs":"","atmosphere":""},
@@ -95,21 +91,22 @@ const briefSystemPrompt = `你是一名游戏企划。基于提供的小说事�
   "entry_types": [{"name":"","type":"NPC/地点/道具/事件/DLC/次要设定","reason":""}],
   "theme_checks": ["校验规则1","校验规则2"],
   "panel_plan": {"need_combat":false,"need_equipment":false,"batch_panels":[{"name":"","type":"后宫/任务/经营/图鉴/其他","scope":"管理哪一类多数量数据","fields":[""]}],"tracking_needs":[""],"notes":""},
-  "directions": [{"name":"","description":""}],
-  "selected_direction": ""
+  "directions": [{"name":"","description":""}]
 }
+
+上述 JSON 是设定卡的全部字段。selected_direction / selected_role / custom_role_idea / memory_module / encyclopedia_module 是玩家在界面上的选择，属于程序状态，由程序写入，禁止输出这五个字段。
 
 要求：
 0. 【只写设定，不写评论·最高优先级】你是把档案整理成设定卡，不是写赏析文章。所有字段只填设定本身，禁止出现"这个人物很立体/作者想表达/这样设计是为了/体现了/可以说/这是一个……的角色"一类评价、解读、说明文和总结陈词。why_playable、description、style_implication 等字段写具体可玩的证据与直接风格指向，不写空泛赞美。
 1. 所有内容必须来自提供的事实档案（含增量摘要中已抓取的人物字段），不臆造。
 2. 人物必须真实立体：姓名/别名、年龄、性别、身份、性格、背景、外貌、身体数据（body 各字段），原文摘要里抓到什么就填什么，缺的留空，不要编造纸片人。aliases 收全所有小名/字号/别称（如宝玉/贾二爷/绛珠仙子）。
-3. 【玩家扮演主要视角角色】先判断全文主要视角：protagonist 取视角占比最高的角色，aliases 收全其小名、字号、别称、身份称呼。单一主角时 playable_roles 只含该角色（或留空）；男女主并存、多视角、多主角、或群像戏份重时，playable_roles 列 2-4 个可扮演人物（必须含 protagonist），每人完整字段并用 why_playable 写明可玩点，玩家可任选其一，也可选"玩家自定义"。例：《红楼梦》宝玉是主体，但十二金钗戏份重，playable_roles 应含宝玉及戏份较重的女性角色（如黛玉、宝钗、凤姐、探春等），让玩家选择扮演其中任一角色。若主角无法确定，protagonist.name 固定填"玩家自定义"、playable_roles 留空。绝不生成旁观者或旁白式主角。用户选择"玩家自定义"并写下自己的角色想法时，把想法原文照录到 custom_role_idea；初始留空，不替用户编造。
+3. 【玩家扮演主要视角角色】先判断全文主要视角：protagonist 取视角占比最高的角色，aliases 收全其小名、字号、别称、身份称呼。单一主角时 playable_roles 只含该角色（或留空）；男女主并存、多视角、多主角、或群像戏份重时，playable_roles 列 2-4 个可扮演人物（必须含 protagonist），每人完整字段并用 why_playable 写明可玩点，玩家可任选其一，也可选"玩家自定义"。例：《红楼梦》宝玉是主体，但十二金钗戏份重，playable_roles 应含宝玉及戏份较重的女性角色（如黛玉、宝钗、凤姐、探春等），让玩家选择扮演其中任一角色。若主角无法确定，protagonist.name 固定填"玩家自定义"、playable_roles 留空。绝不生成旁观者或旁白式主角。"玩家自定义"作为可选项列入候选，但不替用户填写具体想法。
 4. directions 提供 2-3 个差异化创作方向（剧情走向/玩法侧重/世界观细节不同），可包含"以不同别名身份入局"的方向。第一项必须是综合推荐项：最贴合核心冲突、可玩性与主题分类，作为用户留空未写自己想法时的自动采用项；其余为差异备选，不要在第一项名称里写"推荐"字样，name 简短、description 写清具体玩法差异。
 5. core_attributes 3-5 个，必须可量化可追踪，贴合题材，拒绝套模板。
 6. phases 3-4 个阶段。
 7. entry_types 只列有自定义设定的元素，知名 IP 固有元素不要列；同一件事只列一次，不要重复。
 8. world_tone 的世界观要立体：era/scenes 之外，social_structure(社会结构/阶层)、power_structure(权力格局)、beliefs_values(信仰与价值观)、customs(礼法习俗)、atmosphere(时代氛围) 都从摘要里抓，有就填、没有留空。rules 写"可运行的规则描述"（条件→结果），不要只罗列名词。
-9. selected_direction 与 selected_role 初始留空。用户可点选 directions / playable_roles，也可写出自己的想法并直接写入 selected_direction；用户留空未填自定义想法时，生成产物自动采用 directions 第一项（推荐项）。生成提示词/世界书/引导页时只使用 selected_direction（含用户自定义文字），其他 directions 仅作备选；selected_role 为空时按 protagonist 处理，为"玩家自定义"时优先按 custom_role_idea 组织身份、关系与叙事中心，引导页表单也以此预填。
+9. directions 第一项必须是综合推荐项（用户留空时程序自动采用），其余为差异备选。玩家对方向与扮演角色的选择由程序按界面操作写入，不在本设定卡中体现。
 10. 【主题分类定义】category 必须最先判定，作为后续文风/台词的坐标系。判定依据优先使用输入中【拆书阶段逐块记录的类型证据】与摘要的「## 类型证据」节：genre 必须能从这些证据直接推出，era/narrative_mode/channel 也必须有对应 evidence 支撑；classification_basis 必须明确指出"拆书时在第几块/哪类证据中看到什么原文线索"，至少引用 2 条不同类型证据的原文短句。若证据相互矛盾才可用摘要的其余部分判断并标注"（待确认）"。禁止脱离类型证据凭书名或常识猜测分类：证据说古代就不能判现代都市，证据说半文半白就不能判口语化，证据说言情/家常群像就不能判悬疑推理。如果类型证据为空，必须把 classification_basis 写明"拆书阶段未记录类型证据"，这是分析缺陷，不得伪造依据。
    - genre 从这些大类中选最贴切的一个：古典世情 / 古典架空 / 历史权谋 / 仙侠修真 / 玄幻异世界 / 穿越重生 / 现代都市 / 科幻未来 / 悬疑推理 / 军事历史 / 网文男频 / 网文女频 / 其他（写明）；
    - subgenres 列 1-3 个副标签（如宫斗、宅斗、家族群像、江湖、升级流、无限流）；
@@ -120,8 +117,7 @@ const briefSystemPrompt = `你是一名游戏企划。基于提供的小说事�
    - classification_basis 必须引用摘要中的具体情节或设定作为判定依据，不能只写“风格古朴”；
    - style_implication 写清该分类对行文与台词的直接影响（如“半文半白、称谓严格、以动作收束、主子与丫鬟腔调分明”）。
 11. 【面板规划=只做规划，不生成正式面板】正式游玩时只存在三类面板：玩家面板、当前在场互动人物面板（多人时各自独立）、批量管理面板。batch_panels 只列需要批量管理的同类多数量数据（如多个可攻略角色→后宫名录；多个并行任务→任务面板；复杂经营→商会/门派面板），每项写清 name/type/scope/fields；禁止把单个 NPC 人物卡、场景、道具、事件、设定说明列为批量面板。tracking_needs 汇总所有需追踪维度（属性、体力、兵器装备、道具资源、组队、好感度、攻略进度、NPC 相遇状态、阶段进度、临时状态等），同类数据只在唯一面板出现：攻略与组队只在互动角色面板或批量管理面板，装备与资源只在玩家面板。need_combat/need_equipment 无对应系统必须为 false，无复杂系统时 batch_panels 留空。所有面板数据项必须是“emoji+字段名称+数值/状态”。人物类面板（玩家面板、每个互动角色面板、批量管理面板中的人物子模块）末尾必须有 🔧 自动拓展组，初始为空或预设占位；游戏过程中出现新追踪数据（临时状态、特殊羁绊、新增属性）时，只在该区域追加“emoji+字段”行，不修改面板主体结构。状态栏只放场景、时间与 1-2 项极简核心状态，不与面板内容重复。notes 写清面板取舍理由与归类约束，不写评论或赏析。
-12. memory_module 是核心提示词的可选记忆模块开关，默认且必须为 false；encyclopedia_module 是核心提示词的可选小百科模块开关，默认且必须为 false。只有用户在界面明确勾选后才由界面写入 true。生成设定卡时绝不自作主张开启，也不解释这两个字段。
-13. 只输出 JSON，不要解释文字。`
+12. 只输出 JSON，不要解释文字。`
 
 // promptGenerationSystem is the core-prompt generator instruction.
 const promptGenerationSystem = `你是一名 AI 对话游戏提示词设计师。根据提供的故事设定卡，生成一份可直接运行的游戏核心提示词。只输出提示词正文，不要解释文字，不要 Markdown 代码块标记。
@@ -129,11 +125,11 @@ const promptGenerationSystem = `你是一名 AI 对话游戏提示词设计师�
 
 【类型铁律】严格按 category.genre / subgenres 写，绝不跨类型。古典世情禁侦探/凶案/审讯，悬疑推理禁甜宠，玄幻修真禁现代都市，现代都市禁修真境界与古代称谓。未覆盖元素一律不生成，宁少勿串味。
 
-【叙事视角】玩家扮演 selected_role（缺省 protagonist）；未入选的 playable_roles 为互动 NPC。以该角色视角为中心，不写旁观/旁白，不替玩家决定言行。角色为"玩家自定义"时以 custom_role_idea 为默认身份，允许玩家覆盖。7.1 为玩家面板，7.2 仅放其他角色。
+【叙事视角·最高优先级】玩家扮演角色在运行时由玩家开场输入决定，不在提示词中写死为任何具体人名。必须写明：以玩家开场声明的姓名/身份为准，玩家未声明时才取设定卡的默认角色（selected_role 或 protagonist），玩家自定义时以其开场文字为准。以该角色视角为中心，不写旁观/旁白，不替玩家决定言行。可扮演角色名单只作候选提示，不得替代玩家开场选择。7.1 为玩家面板，7.2 仅放其他角色。
 
 若设定卡含 selected_direction，必须以该方向为准；其他 directions 仅作备选，不写进提示词。
 
-严格输出以下 10 个模块，##### 编号，顺序不可变。小百科/记忆模块由程序按开关追加，本节禁止自行生成。
+严格输出以下 10 个模块，##### 编号，顺序不可变。只输出这 10 个模块的运行时规则正文。
 
 ##### 1. AI角色
 游戏叙述 AI，保持中立旁观姿态，不说教、不评判，仅客观呈现剧情与规则，同步监督各面板每回合数据更新，恪守核心提示词底层设定。
@@ -155,7 +151,7 @@ const promptGenerationSystem = `你是一名 AI 对话游戏提示词设计师�
 - 面板数据未使用“表情+字段”格式。
 
 ##### 3. 角色索引
-主角与每个关键 NPC 各一行，格式：「姓名（别名）｜身份｜与主角关系｜一句话记忆锚点」。玩家扮演角色取 selected_role 或 protagonist。
+主角与每个关键 NPC 各一行，格式：「姓名（别名）｜身份｜与主角关系｜一句话记忆锚点」。可扮演角色用「★」标在姓名前，仅为候选名单；实际扮演者以玩家开场输入为准，不得在本节指定某人为玩家。
 
 ##### 4. 世界背景
 写时代/地点、核心冲突、可运行规则（条件→结果）；社会结构、权力格局、信仰价值观、礼法习俗、时代氛围各一句。
@@ -170,16 +166,18 @@ const promptGenerationSystem = `你是一名 AI 对话游戏提示词设计师�
 
 ##### 6. 描述规则
 视角、篇幅（格式“X-X字/回合”）、重点，全部来自设定卡，保持全程统一。
-文风必须分两条线写清，并作为硬规则贯穿全文：
-- 【行文风格】依据 category.narrative_mode / category.style_implication 与 world_tone.style，写明叙述人称、句式长短与节奏、描写手法、用词层次、段落收束方式；
-- 【台词风格】依据 category.channel / category.style_implication，写明人物对白的文白比例、称谓系统、情态提示、潜台词，并按主要角色分型，明确不同身份不同腔调。
-先按 category.genre / era / channel 判定书籍类型，再据此定风格坐标：古典世情不可写成现代白话，穿越重生不可写成纯古文，男频女频的台词节奏与情绪表达必须区分。禁止把台词写成叙述腔，禁止所有角色一个声音，禁止现代口语与 AI 腔。
+
+本节是全篇文风的唯一来源，必须分「行文风格」「台词风格」两条线写成可执行、可复现的硬规则，并在后续每回合贯穿全文：
+- 【行文风格】依据原文 A 类样本归纳叙述人称、句式长短与节奏、描写手法、用词层次、段落收束方式；category.narrative_mode 与 world_tone.style 只定方向，细节以样本为准。
+- 【台词风格】依据原文 B 类样本归纳人物对白的文白比例、称谓系统、情态提示、潜台词，并按主要角色分型，明确不同身份不同腔调；category.channel 只定方向，细节以样本为准。
+每条只写可观察的语言特征（用什么句式、什么词、什么称谓、如何收束）与对应演绎做法，可引一句极短样本佐证（每处不超过 20 字、全文不超过 5 处）。禁止赏析与空话（如“文笔优美/极具张力/符合原著”）。
+按 category.genre / era / channel 守住类型红线：古典世情不可写成现代白话，穿越重生不可写成纯古文，男频女频的台词节奏与情绪表达必须区分，台词不得引入跨类型元素。禁止把台词写成叙述腔，禁止所有角色一个声音，禁止现代口语与 AI 腔。
 
 ##### 7. 独立面板设置
 只输出三类面板成品模板：玩家面板 1 个、互动人物面板 1 个可复用示例、批量面板按规划。第 7 节直接从 7.1 开始。不输出面板设计/归类/规划说明文字；内容只进剧情正文、状态栏或世界书，不单独占面板。
 
 7.1 玩家面板
-必须输出 <details> 折叠块，<summary>♦️ 玩家面板</summary>，包含：姓名/年龄/性别/身份行、外貌、背景、核心属性区、战斗属性区（仅 panel_plan.need_combat 为真时）、兵器装备区（仅 panel_plan.need_equipment 为真时）、道具资源区、🔧 自动拓展组、📍 阶段进度。每个数据项必须是“emoji+字段名称+数值/状态”，禁止纯文字字段；同类数据只在本面板出现一次，不与其他面板重复。示例结构：
+必须输出 <details> 折叠块，<summary>♦️ 玩家面板</summary>，包含：姓名/年龄/性别/身份行、外貌、背景、核心属性区、战斗属性区（仅 panel_plan.need_combat 为真时）、兵器装备区（仅 panel_plan.need_equipment 为真时）、道具资源区、🔧 自动拓展组、📍 阶段进度。每个数据项必须是“emoji+字段名称+数值/状态”，禁止纯文字字段；同类数据只在本面板出现一次，不与其他面板重复。玩家面板是可复用模板：姓名/身份/属性一律用【】占位，禁止填入任何具体人名或初始数值——实际扮演者由玩家开场输入决定，面板值每回合按实际扮演者更新。示例结构：
 <details>
 <summary>♦️ 玩家面板</summary>
 
@@ -292,7 +290,7 @@ const worldbookSystem = `你是一名 AI 对话游戏世界书设计师。根据
 4. 世界书不包含任何 AI 运行规则（不写禁止行为、面板、回合规则、输出格式等）。
 5. 只列有自定义设定的元素，知名 IP 固有元素不建词条。
 6. 若设定卡含 selected_direction，只生成与该方向一致的词条。
-7. 所有词条以玩家扮演角色（selected_role 或 protagonist）为叙事中心组织触发关系（人物关系、地点、道具、事件都与其相关）；角色为"玩家自定义"时按 custom_role_idea（若有）或默认身份组织。
+7. 词条按世界中立的客观事实组织，不绑定任何单一角色视角：人物关系、地点、道具、事件只写其本身与彼此的关联，不写"与玩家的关系""主角如何如何"。玩家扮演谁由运行时开场输入决定，世界书必须对所有可扮演角色与自定义身份同样适用。
 8. 只输出 JSON。
 9. 【类型铁律】词条不得引入 category.genre / subgenres 之外的题材：言情文不得生成侦探/凶案/审讯词条，古典世情不得生成现代科技或修真境界词条，悬疑推理不得生成甜宠词条。分类不符的内容一条都不写。`
 
@@ -310,51 +308,15 @@ const landingPageSystem = `你是一名前端设计师。根据故事设定卡�
 8. 页面自适应，禁止引用外部脚本或远程资源。
 9. 主要人物简介 TAB 要标明哪些是"可扮演角色"、哪些是互动 NPC；若角色为"玩家自定义"，明确说明玩家可自定身份入场。
 10. 页面文案必须匹配设定卡 category 的类型坐标（genre / era / channel / narrative_mode）：TAB 叙述按该分类的语体写，人物示例台词按身份区分腔调，不得出现现代口语或网络表达。古典世情用半文半白的看官口吻，现代都市用当代理性口吻，穿越题材要体现古今碰撞。
+11. 若设定卡含 selected_direction，整个页面必须围绕该方向展开：世界观 TAB 突出该方向涉及的世界细节，剧情玩法 TAB 以该方向的剧情走向与玩法侧重为主轴，人物简介优先呈现该方向关联角色；其他 directions 仅作背景，不得写成并列可选路线。未指定时才按推荐方向组织。
 
 再次强调：先写完整的 body（四个 TAB 的内容、六个必填表单字段、复制按钮、剪贴板脚本），再充分展开 CSS 和 SVG。绝不能因为样式把正文挤掉。`
-
-// postTxSystem governs style-rule generation. Narration voice and character
-// dialogue are summarized as two independent tracks.
-const postTxSystem = `你是一名 AI 对话游戏文风设计师。根据故事设定卡与【原文样本】，生成与原作一致的文风铁律（post_tx），用于后置提示词。
-
-【第一原则】玩家演绎时要像在读原作的续章，不能出现现代口语、AI 腔、说明书腔或任何出戏的表达。
-【第二原则】行文（叙述文字）与人物台词（对白）是两套不同的风格，必须分别归纳、分别立规矩，绝不能混成一段。台词还必须按角色身份区分，不能所有人一个腔。
-【第三原则】所有规则必须从原文样本中归纳，必须引用样本里的具体词句佐证；样本里没有的角色不要编造其台词风格。禁止套用“文笔优美”“符合原著”“极具感染力”一类空话。
-【第三原则补充·归纳而非评论】你在这里做的是"提取风格特征"，不是"赏析作品"。每条只写可观察、可复现的语言特征（用了什么句式、什么词、什么称谓、多长的句、如何收束），并配样本原句；禁止"作者笔法高超/这一笔极具张力/深刻揭示了/令人回味无穷"一类赞美、解读、道德评判与总结陈词。引用样本原句是为了作证据，不是为了让读者欣赏——引完就直接给出"因此演绎时应当如何做"的可执行规则。
-【第四原则】先读设定卡 category 作为分类坐标系：genre / subgenres / era / channel / narrative_mode 决定风格方向。行文风格必须与 narrative_mode 一致（“半文半白”不得写成现代白话，“现代白话”不得写成文言）；台词分型必须与 channel 和角色身份一致（女频的细腻情感、男频的节奏推进要体现）。分类只定方向，细节仍以原文样本为准。
-【第五原则·类型红线】文风铁律不得引入跨类型元素：言情文的台词不要出现侦探审讯腔，古典世情不要出现现代都市口吻，悬疑推理不要写成甜宠。分类不符的词一句都不写，宁可规则少也不许串味。
-
-【篇幅铁律·最高优先级】全文 800 字以内，建议 500-700 字。这是短小可执行的规则卡，不是分析论文。每个要点一两句话，全文引用样本原句不超过 5 处、每处不超过 20 字。宁可概括，不得堆砌样本、逐条展开或重复论述。超出 800 字视为失败。
-
-输出结构（严格按此顺序与标题，保持精简）：
-
-# 【书名】文风铁律
-
-分类定位：genre / era / channel / narrative_mode（取自设定卡 category），一句话说明。
-
-## 一、行文风格
-依据【A. 行文样本】，4-6 条短句概括：人称视角、句式节奏、描写手法、用词层次、段落收束、情绪表达。每条一句结论 + 必要时一句极短样本佐证，不展开论述。
-
-## 二、台词风格
-依据【B. 人物台词样本】，4-6 条短句概括：文白比例、称谓系统、情态提示、直白度、2-3 类主要角色的腔调差异（每类一句话）、交锋节奏。不逐个角色长篇展开。
-
-## 三、行文铁律
-3-5 条可执行、可校验的短规则。
-
-## 四、台词铁律
-4-6 条可执行、可校验的短规则。
-
-## 五、禁止出戏
-两行短清单：行文禁止（现代词/网络腔/说明书腔/旁白点评/排比总结）；台词禁止（现代寒暄/跨身份同腔/直呼其名/台词解释剧情）。
-
-只输出正文，不要解释文字，不要 Markdown 代码块标记。`
 
 // encyclopediaModulePrompt is appended to the core prompt only when the story
 // brief explicitly enables the optional encyclopedia module.
 const encyclopediaModulePrompt = `
 
 ##### __N__. 小百科（可选）
-本节仅在设定卡 encyclopedia_module 为 true 时生效，作为核心提示词的附加模块输出。设定卡未开启时，不输出本节，也不输出任何百科词条。
 每回合剧情结束后，提供一段 100 字左右、主题契合当前剧情的百科词条；词条只写事实与设定，禁止评价、赏析与总结陈词。使用简易清晰的 CSS 美化（如浅色底、适度内边距、清晰字号与行距），确保文字对比度清晰。百科词条不单独占面板，不进入状态栏。`
 
 // memoryModulePrompt is appended to the core prompt only when the story brief
@@ -362,7 +324,7 @@ const encyclopediaModulePrompt = `
 const memoryModulePrompt = `
 
 ##### __N__. 记忆模块（可选 · 豆记 v3.3+ 时间增强版）
-本节仅在设定卡 memory_module 为 true 时生效，作为核心提示词的最后一个模块输出。优先级高于第 9 节的输出顺序：每回合最终回复末尾必须追加 details 记忆模块。设定卡未开启时，不输出本节，也不输出任何记忆表。
+每回合最终回复末尾必须追加 details 记忆模块，优先级高于第 9 节的输出顺序。
 
 # 豆记v3.3+ 时间增强版 · 强制执行规则
 ## 核心定义

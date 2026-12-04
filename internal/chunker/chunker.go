@@ -16,17 +16,17 @@ import (
 )
 
 var (
-	chapterRE = regexp.MustCompile(`(?m)^\s*(第[0-9一二三四五六七八九十百千零〇两]+[回章节卷篇部集]|卷[0-9一二三四五六七八九十百千零〇两]+|Chapter\s+\d+)[ 　\t：:·—\-]*(.*)$`)
+	chapterRE = regexp.MustCompile(`(?m)^[ \t]*(?:#{1,6}[ \t]*)?(?:第[0-9一二三四五六七八九十百千零〇两]+[回章节卷篇部集]|卷[0-9一二三四五六七八九十百千零〇两]+|[Cc]hapter[ \t]+\d+|楔子|引子|序章|序言|尾声|终章|番外|后记)[ 　\t：:·—\-]*(.*)$`)
 	bomRE     = regexp.MustCompile(`^\xEF\xBB\xBF`)
 	blankRun  = regexp.MustCompile(`\n{3,}`)
 )
 
 // ImportResult describes one imported file.
 type ImportResult struct {
-	Path     string
-	Title    string
-	Hash     string
-	Text     string
+	Path      string
+	Title     string
+	Hash      string
+	Text      string
 	CharCount int
 }
 
@@ -156,6 +156,11 @@ func splitSections(text string) []Section {
 		return []Section{{Title: "全文", Start: 0, End: len(text)}}
 	}
 	var secs []Section
+	// Keep any front matter before the first chapter heading as its own
+	// section; otherwise the prologue is silently dropped.
+	if matches[0][0] > 0 && strings.TrimSpace(text[:matches[0][0]]) != "" {
+		secs = append(secs, Section{Title: "序幕", Start: 0, End: matches[0][0]})
+	}
 	for i, m := range matches {
 		lineEnd := strings.IndexByte(text[m[0]:], '\n')
 		title := strings.TrimSpace(text[m[0]:m[1]])
@@ -165,10 +170,10 @@ func splitSections(text string) []Section {
 		if title == "" {
 			title = fmt.Sprintf("第%d节", i+1)
 		}
+		// A section spans from its own heading to the next heading. Using the
+		// previous heading as start made adjacent sections overlap and re-send
+		// whole chapters to the LLM.
 		start := m[0]
-		if i > 0 {
-			start = matches[i-1][0]
-		}
 		end := len(text)
 		if i+1 < len(matches) {
 			end = matches[i+1][0]
@@ -186,102 +191,24 @@ func EstimateTokens(s string, factor float64) int {
 	return int(float64(utf8.RuneCountInString(s)) * factor)
 }
 
-// splitSentences returns byte offsets of sentence boundaries.
-func splitSentences(s string) []int {
-	bounds := []int{}
-	for i, r := range s {
-		switch r {
-		case '.', '。', '!', '！', '?', '？', ';', '；':
-			bounds = append(bounds, i+utf8.RuneLen(r))
-		}
-	}
-	bounds = append(bounds, len(s))
-	sort.Ints(bounds)
-	return bounds
-}
-
-// PlanChunks cuts a book into chunks by token budget with overlap.
-func PlanChunks(bookID int64, text string, targetTokens int, overlapTokens int, factor float64) ([]model.Chunk, error) {
-	if targetTokens <= 0 {
-		targetTokens = 6000
-	}
-	if overlapTokens < 0 {
-		overlapTokens = 0
-	}
-	if overlapTokens >= targetTokens {
-		overlapTokens = targetTokens / 10
-	}
+// PlanChunks cuts a book into one chunk per chapter. Chapter boundaries are
+// the natural unit for a novel: they keep a complete scene together, avoid
+// duplicated work from overlap, and DeepSeek can read a whole chapter in one
+// request. Books without chapter markers become a single chunk.
+func PlanChunks(bookID int64, text string) ([]model.Chunk, error) {
 	secs := splitSections(text)
-	var out []model.Chunk
-	seq := 0
+	out := make([]model.Chunk, 0, len(secs))
 	for _, sec := range secs {
 		body := text[sec.Start:sec.End]
 		if strings.TrimSpace(body) == "" {
 			continue
 		}
-		if EstimateTokens(body, factor) <= targetTokens {
-			seq++
-			out = append(out, model.Chunk{
-				BookID: bookID, Seq: seq, CharStart: sec.Start, CharEnd: sec.End,
-				TokenEst: EstimateTokens(body, factor), Chapter: sec.Title,
-				Text: body, Status: model.StatusPending,
-			})
-			continue
-		}
-		// Split oversized section by sentence, packing up to targetTokens.
-		sentBounds := splitSentences(body)
-		start := 0
-		var carry string
-		for start < len(body) {
-			end := start
-			acc := 0
-			for end < len(body) {
-				next := end
-				for _, b := range sentBounds {
-					if b > end {
-						next = b
-						break
-					}
-				}
-				if next <= end {
-					next = len(body)
-				}
-				seg := body[end:next]
-				acc += EstimateTokens(seg, factor)
-				if acc > targetTokens && end > start {
-					break
-				}
-				end = next
-			}
-			if end <= start {
-				end = len(body)
-			}
-			part := body[start:end]
-			overlap := ""
-			if carry != "" {
-				overlap = carry
-			}
-			chunkText := overlap + part
-			seq++
-			out = append(out, model.Chunk{
-				BookID: bookID, Seq: seq,
-				CharStart: sec.Start + start, CharEnd: sec.End + end,
-				TokenEst: EstimateTokens(chunkText, factor), Chapter: sec.Title,
-				OverlapPrev: EstimateTokens(overlap, factor),
-				Text: chunkText, Status: model.StatusPending,
-			})
-			// carry = tail of this chunk for next overlap
-			if overlapTokens > 0 {
-				runes := []rune(chunkText)
-				if len(runes) > overlapTokens {
-					tail := string(runes[len(runes)-overlapTokens:])
-					carry = "\n\n[承接上文]\n" + tail + "\n"
-				} else {
-					carry = chunkText
-				}
-			}
-			start = end
-		}
+		out = append(out, model.Chunk{
+			BookID: bookID, Seq: len(out) + 1,
+			CharStart: sec.Start, CharEnd: sec.End,
+			TokenEst: EstimateTokens(body, 1.5), Chapter: sec.Title,
+			Text: body, Status: model.StatusPending,
+		})
 	}
 	return out, nil
 }

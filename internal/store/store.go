@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
-	_ "modernc.org/sqlite"
 	"bookweave/internal/model"
+	_ "modernc.org/sqlite"
 )
 
 // Store wraps the SQLite database.
@@ -109,6 +109,31 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value_json TEXT);
 	if !s.hasColumn("job_events", "stage") {
 		_, _ = s.DB.Exec(`ALTER TABLE job_events ADD COLUMN stage TEXT DEFAULT ''`)
 	}
+	// Chunk boundaries changed from token-budget splitting to one chunk per
+	// chapter. Old chunks/facts point at different ranges, so discard the
+	// derived data once and let the user re-analyze. Artifacts are preserved.
+	const chunkPlan = "chapter-v1"
+	if v := s.GetSetting("chunk_plan", nil); v != chunkPlan {
+		tx, err := s.DB.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		for _, table := range []string{"chunks", "facts", "aliases"} {
+			if _, err = tx.Exec(`DELETE FROM ` + table); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.Exec(`UPDATE books SET chunk_count=0,status='pending'`); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`INSERT INTO settings(key,value_json) VALUES('chunk_plan',?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`, `"`+chunkPlan+`"`); err != nil {
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -150,6 +175,27 @@ func (s *Store) GetOrCreateBook(title, path, hash string, charCount int) (*model
 	}
 	if err != nil {
 		return nil, err
+	}
+	// Re-importing the same path with changed content must refresh metadata and
+	// invalidate old chunks/facts/artifacts; otherwise stale results survive.
+	if b.FileHash != hash || b.CharCount != charCount || b.Title != title {
+		tx, e := s.DB.Begin()
+		if e != nil {
+			return nil, e
+		}
+		defer tx.Rollback()
+		if _, e = tx.Exec(`UPDATE books SET title=?,file_hash=?,char_count=?,status='pending',updated_at=? WHERE id=?`, title, hash, charCount, now(), b.ID); e != nil {
+			return nil, e
+		}
+		for _, table := range []string{"chunks", "facts", "aliases", "artifacts"} {
+			if _, e = tx.Exec(`DELETE FROM `+table+` WHERE book_id=?`, b.ID); e != nil {
+				return nil, e
+			}
+		}
+		if e = tx.Commit(); e != nil {
+			return nil, e
+		}
+		return s.GetBook(b.ID)
 	}
 	b.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	b.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
@@ -206,7 +252,7 @@ func (s *Store) InsertChunks(chunks []model.Chunk) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO chunks(book_id,seq,char_start,char_end,token_est,chapter,overlap_prev,text,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`)
+	stmt, err := tx.Prepare(`INSERT OR IGNORE INTO chunks(book_id,seq,char_start,char_end,token_est,chapter,overlap_prev,text,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -262,6 +308,12 @@ func (s *Store) MarkChunk(id int64, status, summary, errMsg string) error {
 
 func (s *Store) BumpChunkRetry(id int64) error {
 	_, err := s.DB.Exec(`UPDATE chunks SET retries=retries+1 WHERE id=?`, id)
+	return err
+}
+
+// TrimChunks drops chunks with seq beyond the current plan length.
+func (s *Store) TrimChunks(bookID int64, keep int) error {
+	_, err := s.DB.Exec(`DELETE FROM chunks WHERE book_id=? AND seq>?`, bookID, keep)
 	return err
 }
 
