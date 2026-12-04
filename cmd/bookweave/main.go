@@ -165,9 +165,9 @@ func usage() {
 用法:
   bookweave import <文件或目录...> [--recursive]     导入书籍并规划分块
   bookweave plan <书ID或书名>                       按章节重新规划分块
-  bookweave analyze <书ID或书名> [--limit N] [--reanalyze]  逐块提取事实（断点续跑，增量更新摘要）
-  bookweave digest <书ID或书名> [--rebuild]           查看/重建滚动剧情摘要
-  bookweave brief <书ID或书名>                       从增量摘要生成故事设定卡
+  bookweave analyze <书ID或书名> [--limit N] [--reanalyze]  逐章提取事实（断点续跑）
+  bookweave digest <书ID或书名> [--rebuild]           [兼容保留] 查看旧版摘要
+  bookweave brief <书ID或书名>                       从结构化事实生成故事设定卡
   bookweave prompt <书ID或书名>                      生成核心提示词 ppt
   bookweave worldbook <书ID或书名>                   生成世界书词条
   bookweave landing <书ID或书名>                     生成引导页 HTML

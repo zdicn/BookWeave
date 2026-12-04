@@ -35,9 +35,9 @@ go build -o bookweave.exe ./cmd/bookweave
 ## 使用流程
 
 1. **设置**：填入你的 OpenAI 兼容接口（Base URL / Key）。填完 Key 会自动从 `/models` 拉取模型列表并**默认选第一个**，模型以下拉框从接口返回的列表中选取（拉取失败时可切手动输入）；可加多个 Profile，按优先级自动切换。密钥只存本地 SQLite。
-2. **书籍**：单本 / 多本 / 目录导入（txt/md）。导入面板点「选择文件 / 选择目录」调出浏览器原生文件/目录选择器（在本机桌面弹窗，可靠），选中后文件自动上传到 `data/uploads` 并填入路径、去重；可先预览匹配到的文件再导入，也保留手动输入本机路径。选目录时如需包含子目录，扫描方式选「递归子目录」。新建任务页支持书名搜索与全选/清空。系统按章节切分：一章一块，章节再长也不切碎；没有章节标题时整本一块。
+2. **书籍**：单本 / 多本 / 目录导入（txt/md）。导入面板点「选择文件 / 选择目录」调出浏览器文件选择器，选中后文件自动上传到 `data/uploads` 并填入路径、去重；可先预览匹配到的文件再导入，也保留手动输入本机路径。选目录时如需包含子目录，扫描方式选「递归子目录」。新建任务页支持书名搜索与全选/清空。系统按章节切分：一章一块，章节再长也不切碎；没有章节标题时整本一块。
 3. **新建任务**：两种运行模式。
-   - **批量无人值守**：选任意多本书一次提交，系统逐本跑完 逐块分析 → 设定卡 → 提示词/世界书/引导页 → 风月 JSON。自动选第一个创作方向和主要视角角色；已完成块与产物跳过，失败块自动熔断（连续 5 块失败则该书标记 `partial`，不生成产物，继续下一本）。可选任务类型（全流程 / 仅分析 / 仅生成产物）与阶段，支持强制重生成与可选记忆模块。
+   - **批量无人值守**：选任意多本书一次提交，系统逐本跑完 逐块分析 → 设定卡 → 提示词/世界书/引导页 → 风月 JSON。自动选第一个创作方向和主要视角角色；已完成块与产物跳过，失败块自动熔断（连续 5 块失败则该书标记 `partial`，不生成产物，继续下一本）。可选任务类型（全流程 / 仅分析 / 仅生成产物）与阶段，支持强制重生成与可选记忆/小百科模块。
    - **人工引导**：进入「人工引导」页按 5 步推进：选书 → 分析全书 → 生成设定卡 → 选创作方向/玩家扮演角色 → 生成产物并打包。每步可查看产物、编辑设定卡、单独重跑。
 4. **进度中心**：同时展示**整体进度**与**每本书进度**（块数 + 各产物阶段圆点 + JSON 路径）；支持暂停/继续/取消、续跑整批、重跑单本、从指定阶段（如「世界书」）续跑。服务重启后中断的任务标记 `interrupted`，续跑只补未完成部分。「当前书 / 当前任务」全局跟随，顶栏可手动切换或关闭跟随。
    - **任务队列**：卡片显示书名、生成阶段、模式、进度与时间，可按状态/书籍筛选。默认每本书只显示最新一条任务（活跃任务全部保留），勾选「显示全部历史」可展开旧任务；点「清理已结束的历史任务」可删除完成/失败/取消的记录（不影响产物与书籍）。
@@ -62,7 +62,6 @@ go build -o bookweave.exe ./cmd/bookweave
 ```bash
 bookweave import <文件...> [--recursive]
 bookweave analyze <书> [--limit N] [--reanalyze]
-bookweave digest <书> [--rebuild]
 bookweave brief|prompt|worldbook|landing|package|render <书>
 bookweave run <书> [--limit N]
 bookweave status [书]
@@ -75,22 +74,29 @@ bookweave                                      双击 EXE 用：启动并自动�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 健康检查 |
-| GET/POST | `/api/books` / `/api/books/import` | 书籍列表 / 导入 |
+| GET | `/api/books` | 书籍列表（含分块/事实/产物数量） |
+| GET | `/api/books/{id}` | 单本书详情 |
+| POST | `/api/books/import` | 导入书籍（按章节分块） |
 | POST | `/api/books/preview` | 预览待导入文件（不改数据库） |
-| POST | `/api/pick` | 调用本机原生文件/目录选择窗口 |
-| GET | `/api/books/{id}/chunks\|facts\|artifacts` | 书籍详情 |
-| GET/PUT | `/api/books/{id}/artifacts/{type}` | 产物读取 / 编辑 |
+| POST | `/api/pick` / `/api/pick/upload` | 本机路径选择 / 浏览器文件上传 |
+| GET | `/api/books/{id}/chunks\|facts\|artifacts` | 分块 / 事实 / 产物列表 |
+| POST | `/api/books/{id}/reset-chunks` | 重置失败分块以便重跑 |
+| GET/PUT | `/api/books/{id}/artifacts/{type}` | 产物读取 / 编辑（brief/prompt/worldbook/landing） |
 | GET | `/api/books/{id}/package` / `?name=` | 下载最新 / 指定版本风月 JSON |
 | GET | `/api/books/{id}/packages` | 查看保存目录与所有 JSON 版本 |
 | POST | `/api/books/{id}/package/rebuild` | 按当前产物重新组装 JSON |
 | POST | `/api/books/{id}/package/reveal` | 在文件管理器中打开 JSON 目录 |
-| POST | `/api/books/{id}/regenerate-products` | 按当前设定卡提交异步重生成任务（提示词/世界书/引导页/文风/JSON），返回 job |
+| POST | `/api/books/{id}/regenerate-products` | 按当前设定卡提交异步任务（提示词/世界书/引导页/JSON） |
 | GET/POST | `/api/jobs` | 任务列表 / 提交 |
 | GET | `/api/jobs/{id}` / `/api/jobs/{id}/events` | 任务详情（含每本书进度）/ 事件 |
 | POST | `/api/jobs/{id}/pause\|resume\|cancel` | 任务控制 |
 | POST | `/api/jobs/{id}/retry` | 断点续跑（可指定 `book_ids` / `from_stage` / `force`） |
+| POST | `/api/jobs/clean` | 清理已结束的历史任务 |
 | GET | `/api/events` | SSE 实时进度流 |
-| GET/POST | `/api/profiles` | BYOK 配置 |
+| GET/POST/PUT/DELETE | `/api/profiles` | BYOK 配置 CRUD |
+| POST | `/api/profiles/models` / `/api/profiles/test` | 拉取模型列表 / 连通性测试 |
+| GET/PUT | `/api/settings` | 全局设置 |
+| POST | `/api/llm/test` | 临时配置连通性测试 |
 
 ## 目录
 

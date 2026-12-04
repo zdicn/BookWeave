@@ -76,7 +76,7 @@ func AssemblePackage(st *store.Store, book *model.Book, outdir string) (string, 
 	// Build labels from world tone + gameplay.
 	labels := buildLabels(brief)
 
-	// Assemble 40-field package (matching sample structure).
+	// Assemble the 39-field package (sample structure minus post_tx).
 	pkg := map[string]any{
 		"bgimg":                   "",
 		"builtCss":                "",
